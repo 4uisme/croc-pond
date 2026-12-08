@@ -28,7 +28,7 @@
   - `crocpond_names/{暱稱小寫}`：暱稱登記，確保不重複
   - `crocpond_players/{uid}`：每位玩家各關最佳成績與總計
   - `crocpond_levels/{關卡}/scores/{uid}`：單關最快排行
-- 安全規則在 [`firestore.rules`](firestore.rules)，要貼進 Firebase 控制台 → Firestore → 規則（和其他遊戲的規則放在同一個 `match /databases/{database}/documents` 裡）。
+- 安全規則在 [`firestore.rules`](firestore.rules)：這是整個專案的完整規則（也包含同專案 Gemini 遊戲的部分），要修改時整份貼到 Firebase 控制台 → Firestore → 規則。
 
 把 [`js/config.js`](js/config.js) 的 `FIREBASE_CONFIG` 改成 `null`，遊戲會改用本機模式（資料只存在瀏覽器）。
 

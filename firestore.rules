@@ -1,7 +1,24 @@
+// Firebase 專案 croco-tiles 的完整 Firestore 規則（和控制台上發布的版本相同）
+// 同時涵蓋 Gemini 遊戲（artifacts/...）與鱷魚池塘（crocpond_...）。修改時請整份貼到 Firestore → 規則。
 rules_version = '2';
 
 service cloud.firestore {
   match /databases/{database}/documents {
+
+    // ===== Gemini 遊戲 croco-tiles（artifacts/{appId}/...）=====
+    // 私人進度：只有玩家自己能讀寫
+    match /artifacts/{appId}/users/{userId}/{document=**} {
+      allow read, write: if request.auth != null && request.auth.uid == userId;
+    }
+
+    // 公開排行榜：大家都能看，只能寫自己那一筆
+    match /artifacts/{appId}/public/data/leaderboard/{userId} {
+      allow read: if true;
+      allow create, update: if request.auth != null && request.auth.uid == userId
+        && request.resource.data.uid == userId;
+      allow delete: if request.auth != null && request.auth.uid == userId;
+    }
+    // ===== Gemini 遊戲 結束 =====
 
     // ===== 鱷魚池塘 croc-pond（只管 crocpond_ 開頭的集合）=====
     function cpSignedIn() {
