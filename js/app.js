@@ -1,6 +1,6 @@
-import { PIECES, PIECE_MAP, BOARD, BOARD_SET, key, transformCells, placedCells, checkBoard, drinkTarget, isAnimal, parseKey, samePlacement } from './core.js';
-import { LEVELS } from './levels.js';
-import { backend } from './backend.js';
+import { PIECES, PIECE_MAP, BOARD, BOARD_SET, key, transformCells, placedCells, checkBoard, drinkTarget, isAnimal, parseKey, samePlacement } from './core.js?v=2';
+import { LEVELS } from './levels.js?v=2';
+import { backend } from './backend.js?v=2';
 
 const $ = (s) => document.querySelector(s);
 const S = 40;

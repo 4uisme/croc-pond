@@ -1,5 +1,5 @@
 // 帳號與排行榜：有設定 Supabase 就走線上，否則用本機 localStorage
-import { SUPABASE_URL, SUPABASE_ANON_KEY } from './config.js';
+import { SUPABASE_URL, SUPABASE_ANON_KEY } from './config.js?v=2';
 
 const TOKEN_KEY = 'crocpond.session';
 const ERR = {
