@@ -1,0 +1,106 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>鱷魚池塘：喝水大作戰</title>
+<meta name="description" content="六角形邏輯拼圖：讓大象和長頸鹿安全喝到水，別靠近鱷魚！60 關、帳號與排行榜。">
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>🐊</text></svg>">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Noto+Sans+TC:wght@400;500;700;900&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="css/style.css">
+</head>
+<body>
+<header class="topbar">
+  <button class="brand" id="brand" type="button"><span class="brand-croc">🐊</span><span>鱷魚池塘</span><small>喝水大作戰</small></button>
+  <nav class="top-actions" id="top-actions" hidden>
+    <span class="user-chip" id="user-chip"></span>
+    <button type="button" class="ghost-btn" data-action="rules">怎麼玩</button>
+    <button type="button" class="ghost-btn" data-action="board">排行榜</button>
+    <button type="button" class="ghost-btn" data-action="logout">登出</button>
+  </nav>
+</header>
+
+<div class="mode-banner" id="mode-banner" hidden>本機模式：帳號和排行榜只存在這台裝置。設定線上後端後，所有人就能共用同一個排行榜。</div>
+
+<main>
+  <!-- 登入 / 註冊 -->
+  <section class="screen" id="screen-auth" hidden>
+    <div class="auth-wrap">
+      <div class="auth-hero">
+        <div class="hero-pond" aria-hidden="true">
+          <span class="h-croc">🐊</span><span class="h-ele">🐘</span><span class="h-gir">🦒</span>
+        </div>
+        <h1>口渴的動物們<br>需要你幫忙！</h1>
+        <p>把拼塊擺上六角形草原，讓每隻大象和長頸鹿都喝得到水，而且離鱷魚遠遠的。</p>
+      </div>
+      <form class="auth-card" id="auth-form" autocomplete="on">
+        <div class="tabs" role="tablist">
+          <button type="button" role="tab" class="tab active" data-tab="login">登入</button>
+          <button type="button" role="tab" class="tab" data-tab="register">建立帳號</button>
+        </div>
+        <label>暱稱<input name="username" required minlength="2" maxlength="16" autocomplete="username" placeholder="例如：小象隊長"></label>
+        <label>密碼<input name="password" type="password" required minlength="4" maxlength="72" autocomplete="current-password"></label>
+        <label class="confirm" hidden>再輸入一次密碼<input name="password2" type="password" minlength="4" maxlength="72" autocomplete="new-password"></label>
+        <p class="form-error" id="auth-error" role="alert"></p>
+        <button type="submit" class="big-btn" id="auth-submit">登入開始玩</button>
+        <p class="fine">排行榜只會顯示你的暱稱。</p>
+      </form>
+    </div>
+  </section>
+
+  <!-- 關卡選擇 -->
+  <section class="screen" id="screen-levels" hidden>
+    <div class="levels-head">
+      <h2>選擇關卡</h2>
+      <div class="summary" id="summary"></div>
+    </div>
+    <div id="tiers"></div>
+  </section>
+
+  <!-- 遊戲 -->
+  <section class="screen" id="screen-game" hidden>
+    <div class="game-head">
+      <button type="button" class="ghost-btn back" data-action="levels">← 關卡</button>
+      <div class="game-title"><span id="game-level"></span><span class="tier-tag" id="game-tier"></span></div>
+      <div class="timer" id="timer">00:00</div>
+    </div>
+    <div class="game-body">
+      <div class="board-col">
+        <div class="board-wrap"><svg id="board" role="img" aria-label="六角形遊戲盤"></svg></div>
+        <div class="status" id="status">把右邊的拼塊拖到盤面上。點一下拼塊可以選取，再按「轉向」或「翻面」。</div>
+      </div>
+      <aside class="side-col">
+        <div class="controls">
+          <button type="button" class="ctl" data-action="rotate" title="快捷鍵 R"><span>↻</span>轉向</button>
+          <button type="button" class="ctl" data-action="flip" title="快捷鍵 F"><span>⇋</span>翻面</button>
+          <button type="button" class="ctl" data-action="reset"><span>⟲</span>重來</button>
+          <button type="button" class="ctl" data-action="hint"><span>💡</span>提示</button>
+        </div>
+        <div class="tray" id="tray"></div>
+        <div class="legend">
+          <div><b>🐊</b> 鱷魚要在水裡</div>
+          <div><b>🐘</b> 大象喝相鄰那格的水</div>
+          <div><b>🦒</b> 長頸鹿脖子長，喝隔一格的水</div>
+          <div><b class="drop"></b> 水滴＝牠要喝的位置</div>
+          <div><b>🌿</b> 草只能在陸地，石頭哪裡都行</div>
+          <div><b>🔒</b> 有鎖的拼塊是題目給的</div>
+        </div>
+      </aside>
+    </div>
+  </section>
+</main>
+
+<div class="modal-back" id="modal" hidden>
+  <div class="modal" role="dialog" aria-modal="true">
+    <button type="button" class="modal-x" data-action="close" aria-label="關閉">×</button>
+    <div id="modal-body"></div>
+  </div>
+</div>
+<div id="drag-layer" aria-hidden="true"></div>
+<div class="toast" id="toast" role="status"></div>
+
+<script type="module" src="js/app.js"></script>
+</body>
+</html>
