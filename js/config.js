@@ -1,7 +1,11 @@
-// 線上帳號與排行榜設定（Supabase）
-// 1. 到 https://supabase.com 建立免費專案
-// 2. 在 SQL Editor 執行 supabase/schema.sql
-// 3. 到 Project Settings → API，把 Project URL 與 anon public key 貼到下面
-// 兩個值都留空時，遊戲會用「本機模式」：帳號與排行榜只存在這台裝置的瀏覽器裡。
-export const SUPABASE_URL = '';
-export const SUPABASE_ANON_KEY = '';
+// 線上帳號與排行榜設定（Firebase 專案 croco-tiles 裡的網頁應用程式「croc-pond」）
+// 這些值本來就是給前端公開使用的；資料安全由 firestore.rules 把關。
+// 把 FIREBASE_CONFIG 改成 null，遊戲就會改用「本機模式」（資料只存在瀏覽器）。
+export const FIREBASE_CONFIG = {
+  apiKey: 'AIzaSyBpcmgN7KzaCtaCbzXAIKJH9cHWmG1lsFM',
+  authDomain: 'croco-tiles.firebaseapp.com',
+  projectId: 'croco-tiles',
+  storageBucket: 'croco-tiles.firebasestorage.app',
+  messagingSenderId: '776654700064',
+  appId: '1:776654700064:web:1b80abb7d22b1b40cec645',
+};

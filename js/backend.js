@@ -1,10 +1,10 @@
-// 帳號與排行榜：有設定 Supabase 就走線上，否則用本機 localStorage
-import { SUPABASE_URL, SUPABASE_ANON_KEY } from './config.js?v=2';
+// 帳號與排行榜：有設定 Firebase 就走線上，否則用本機 localStorage
+import { FIREBASE_CONFIG } from './config.js?v=3';
 
 const TOKEN_KEY = 'crocpond.session';
 const ERR = {
   BAD_USERNAME: '暱稱需要 2～16 個字，不能有空白或特殊符號',
-  BAD_PASSWORD: '密碼需要 4～72 個字元',
+  BAD_PASSWORD: '密碼需要 6～72 個字元',
   USERNAME_TAKEN: '這個暱稱已經有人用了，換一個吧',
   BAD_LOGIN: '暱稱或密碼不對',
   NOT_LOGGED_IN: '登入已過期，請重新登入',
@@ -20,49 +20,158 @@ const store = {
   del(k) { try { localStorage.removeItem(k); } catch { /* ignore */ } },
 };
 
-// ---------- 線上（Supabase RPC） ----------
-class OnlineBackend {
-  constructor() { this.mode = 'online'; this.session = store.get(TOKEN_KEY, null); }
-  async rpc(fn, args) {
-    const res = await fetch(`${SUPABASE_URL.replace(/\/$/, '')}/rest/v1/rpc/${fn}`, {
-      method: 'POST',
-      headers: { apikey: SUPABASE_ANON_KEY, Authorization: `Bearer ${SUPABASE_ANON_KEY}`, 'Content-Type': 'application/json' },
-      body: JSON.stringify(args),
+// ---------- 線上（Firebase：Authentication + Firestore） ----------
+const SDK = (m) => `https://www.gstatic.com/firebasejs/13.4.0/firebase-${m}.js`;
+const NAMES = 'crocpond_names';
+const PLAYERS = 'crocpond_players';
+const LEVELS = 'crocpond_levels';
+// 排行榜排序鍵：過關數 → 星星數 → 總時間（越短越好），合成一個數字就不需要複合索引
+const rankKey = (cleared, stars, totalMs) => cleared * 1e13 + stars * 1e10 + Math.max(0, 1e10 - totalMs);
+
+function checkName(username) {
+  const name = String(username).trim();
+  if (name.length < 2 || name.length > 16 || /[\s<>&"'/\\.#$[\]]/.test(name)) throw new Error(ERR.BAD_USERNAME);
+  return name;
+}
+function checkPassword(password) {
+  if (password.length < 6 || password.length > 72) throw new Error(ERR.BAD_PASSWORD);
+}
+
+class FirebaseBackend {
+  constructor(cfg) { this.mode = 'online'; this.ready = this.#init(cfg); }
+  async #init(cfg) {
+    const [app, auth, fs] = await Promise.all([import(SDK('app')), import(SDK('auth')), import(SDK('firestore'))]);
+    const fbApp = app.initializeApp(cfg, 'croc-pond');
+    this.A = auth; this.F = fs;
+    this.auth = auth.getAuth(fbApp);
+    this.db = fs.getFirestore(fbApp);
+    await new Promise((res) => { const un = auth.onAuthStateChanged(this.auth, () => { un(); res(); }); });
+  }
+  ref(...path) { return this.F.doc(this.db, ...path); }
+  async emailFor(key) { return `${(await sha('crocpond:' + key)).slice(0, 40)}@crocpond.example.com`; }
+  async #profile(uid) {
+    const snap = await this.F.getDoc(this.ref(PLAYERS, uid));
+    return snap.exists() ? snap.data() : null;
+  }
+  async #claim(uid, name, guest) {
+    const { setDoc, serverTimestamp } = this.F;
+    try {
+      await setDoc(this.ref(NAMES, name.toLowerCase()), { uid, username: name, guest, createdAt: serverTimestamp() });
+    } catch { throw new Error(ERR.USERNAME_TAKEN); }
+    await setDoc(this.ref(PLAYERS, uid), {
+      username: name, guest, cleared: 0, stars: 0, totalMs: 0, rankKey: rankKey(0, 0, 0), levels: {}, updatedAt: serverTimestamp(),
     });
-    const text = await res.text();
-    const data = text ? JSON.parse(text) : null;
-    if (!res.ok) throw new Error(friendly(data?.message || res.status));
-    return data;
+    return { username: name, guest };
+  }
+  async #nameFree(key) {
+    const snap = await this.F.getDoc(this.ref(NAMES, key));
+    if (snap.exists()) throw new Error(ERR.USERNAME_TAKEN);
   }
   async restore() {
-    if (!this.session) return null;
+    await this.ready;
+    const u = this.auth.currentUser;
+    if (!u) return null;
     try {
-      const me = await this.rpc('whoami', { p_token: this.session.token });
-      if (!me) { this.session = null; store.del(TOKEN_KEY); return null; }
-      this.session.username = me.username;
-      this.session.guest = !!me.guest;
-      store.set(TOKEN_KEY, this.session);
-      return { username: me.username, guest: !!me.guest };
-    } catch { return this.session ? { username: this.session.username, guest: !!this.session.guest } : null; }
+      const p = await this.#profile(u.uid);
+      return p ? { username: p.username, guest: !!p.guest } : null;
+    } catch { return null; }
   }
-  async register(username, password) { return this.#start(await this.rpc('register', { p_username: username, p_password: password })); }
-  async login(username, password) { return this.#start(await this.rpc('login', { p_username: username, p_password: password })); }
-  async guest(username) { return this.#start(await this.rpc('guest_login', { p_username: username })); }
-  #start(r) { this.session = r; store.set(TOKEN_KEY, r); return { username: r.username, guest: !!r.guest }; }
-  async logout() {
-    const t = this.session?.token;
-    this.session = null; store.del(TOKEN_KEY);
-    if (t) try { await this.rpc('logout', { p_token: t }); } catch { /* ignore */ }
+  async register(username, password) {
+    await this.ready;
+    const name = checkName(username);
+    checkPassword(password);
+    await this.#nameFree(name.toLowerCase());
+    let cred;
+    try {
+      cred = await this.A.createUserWithEmailAndPassword(this.auth, await this.emailFor(name.toLowerCase()), password);
+    } catch (e) {
+      if (e.code === 'auth/email-already-in-use') throw new Error(ERR.USERNAME_TAKEN);
+      if (e.code === 'auth/weak-password') throw new Error(ERR.BAD_PASSWORD);
+      throw new Error(friendly(e.code));
+    }
+    try { return await this.#claim(cred.user.uid, name, false); } catch (e) {
+      try { await this.A.deleteUser(cred.user); } catch { /* ignore */ }
+      throw e;
+    }
   }
+  async guest(username) {
+    await this.ready;
+    const name = checkName(username);
+    await this.#nameFree(name.toLowerCase());
+    let user = this.auth.currentUser;
+    if (!user || !user.isAnonymous) user = (await this.A.signInAnonymously(this.auth)).user;
+    return this.#claim(user.uid, name, true);
+  }
+  async login(username, password) {
+    await this.ready;
+    const key = String(username).trim().toLowerCase();
+    try {
+      const cred = await this.A.signInWithEmailAndPassword(this.auth, await this.emailFor(key), password);
+      const p = await this.#profile(cred.user.uid);
+      if (!p) throw new Error('BAD_LOGIN');
+      return { username: p.username, guest: false };
+    } catch (e) {
+      if (e.code === 'auth/too-many-requests') throw new Error('嘗試太多次了，請稍後再試');
+      if (e.code === 'auth/network-request-failed') throw new Error(friendly(''));
+      throw new Error(ERR.BAD_LOGIN);
+    }
+  }
+  async logout() { await this.ready; await this.A.signOut(this.auth); }
   async progress() {
-    const rows = await this.rpc('my_scores', { p_token: this.session.token });
-    return Object.fromEntries((rows || []).map((r) => [r.level, { best_ms: r.best_ms, stars: r.stars }]));
+    const p = await this.#profile(this.auth.currentUser.uid);
+    return Object.fromEntries(Object.entries(p?.levels || {}).map(([n, v]) => [n, { best_ms: v.ms, stars: v.stars }]));
   }
   async submit(level, ms, stars) {
-    return this.rpc('submit_score', { p_token: this.session.token, p_level: level, p_ms: ms, p_stars: stars });
+    const { runTransaction, serverTimestamp, getDoc, setDoc } = this.F;
+    const uid = this.auth.currentUser?.uid;
+    if (!uid) throw new Error(ERR.NOT_LOGGED_IN);
+    const pref = this.ref(PLAYERS, uid);
+    let me;
+    try {
+      me = await runTransaction(this.db, async (tx) => {
+        const snap = await tx.get(pref);
+        if (!snap.exists()) throw new Error(ERR.NOT_LOGGED_IN);
+        const d = snap.data();
+        const levels = { ...(d.levels || {}) };
+        const old = levels[level];
+        levels[level] = { ms: old ? Math.min(old.ms, ms) : ms, stars: old ? Math.max(old.stars, stars) : stars };
+        const vals = Object.values(levels);
+        const cleared = vals.length;
+        const totalStars = vals.reduce((a, b) => a + b.stars, 0);
+        const totalMs = vals.reduce((a, b) => a + b.ms, 0);
+        tx.set(pref, { username: d.username, guest: !!d.guest, levels, cleared, stars: totalStars, totalMs,
+          rankKey: rankKey(cleared, totalStars, totalMs), updatedAt: serverTimestamp() });
+        return { username: d.username, guest: !!d.guest, best: levels[level] };
+      });
+      const lref = this.ref(LEVELS, String(level), 'scores', uid);
+      const cur = await getDoc(lref);
+      const c = cur.exists() ? cur.data() : null;
+      if (!c || me.best.ms < c.ms || me.best.stars > c.stars) {
+        await setDoc(lref, { username: me.username, guest: me.guest, ms: me.best.ms, stars: me.best.stars, updatedAt: serverTimestamp() });
+      }
+    } catch (e) { throw new Error(e.message?.length < 40 && !e.code ? e.message : friendly(e.code)); }
+    return { ok: true };
   }
-  async leaderboard() { return this.rpc('leaderboard', { p_limit: 50 }); }
-  async levelBoard(level) { return this.rpc('level_leaderboard', { p_level: level, p_limit: 10 }); }
+  async leaderboard() {
+    const { getDocs, query, collection, orderBy, limit } = this.F;
+    const snap = await getDocs(query(collection(this.db, PLAYERS), orderBy('rankKey', 'desc'), limit(80)));
+    const rows = snap.docs.map((d) => d.data()).filter((r) => r.cleared > 0).slice(0, 50);
+    let rank = 0, prev = null;
+    return rows.map((r, i) => {
+      if (r.rankKey !== prev) { rank = i + 1; prev = r.rankKey; }
+      return { rank, username: r.username, guest: !!r.guest, cleared: r.cleared, stars: r.stars, total_ms: r.totalMs };
+    });
+  }
+  async levelBoard(level) {
+    const { getDocs, query, collection, orderBy, limit } = this.F;
+    const snap = await getDocs(query(collection(this.db, LEVELS, String(level), 'scores'), orderBy('ms'), limit(10)));
+    let rank = 0, prev = null;
+    return snap.docs.map((d, i) => {
+      const r = d.data();
+      if (r.ms !== prev) { rank = i + 1; prev = r.ms; }
+      return { rank, username: r.username, guest: !!r.guest, best_ms: r.ms, stars: r.stars };
+    });
+  }
 }
 
 // ---------- 本機（localStorage） ----------
@@ -80,7 +189,7 @@ class LocalBackend {
   check(username, password) {
     const name = username.trim();
     if (name.length < 2 || name.length > 16 || /[\s<>&"'/\\]/.test(name)) throw new Error(ERR.BAD_USERNAME);
-    if (password.length < 4 || password.length > 72) throw new Error(ERR.BAD_PASSWORD);
+    if (password.length < 6 || password.length > 72) throw new Error(ERR.BAD_PASSWORD);
     return name;
   }
   async restore() { return this.session ? { username: this.session.username, guest: !!this.session.guest } : null; }
@@ -94,7 +203,7 @@ class LocalBackend {
     return this.#start(name);
   }
   async guest(username) {
-    const name = this.check(username, 'xxxx');
+    const name = this.check(username, 'xxxxxx');
     const users = store.get(USERS_KEY, {});
     if (users[name.toLowerCase()]) throw new Error(ERR.USERNAME_TAKEN);
     users[name.toLowerCase()] = { username: name, guest: true };
@@ -137,4 +246,4 @@ class LocalBackend {
   }
 }
 
-export const backend = SUPABASE_URL && SUPABASE_ANON_KEY ? new OnlineBackend() : new LocalBackend();
+export const backend = FIREBASE_CONFIG ? new FirebaseBackend(FIREBASE_CONFIG) : new LocalBackend();

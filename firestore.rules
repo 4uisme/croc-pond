@@ -1,0 +1,51 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // ===== 鱷魚池塘 croc-pond（只管 crocpond_ 開頭的集合）=====
+    function cpSignedIn() {
+      return request.auth != null;
+    }
+
+    // 暱稱登記：一個暱稱只能被一個帳號拿走，拿走後不能改、不能刪
+    match /crocpond_names/{nameKey} {
+      allow read: if true;
+      allow create: if cpSignedIn()
+        && request.resource.data.keys().hasOnly(['uid', 'username', 'guest', 'createdAt'])
+        && request.resource.data.uid == request.auth.uid
+        && request.resource.data.username is string
+        && request.resource.data.username.size() >= 2
+        && request.resource.data.username.size() <= 16
+        && request.resource.data.username.lower() == nameKey
+        && request.resource.data.guest == (request.auth.token.firebase.sign_in_provider == 'anonymous');
+      allow update, delete: if false;
+    }
+
+    // 玩家總成績：只能寫自己的，暱稱必須是自己登記的那一個
+    match /crocpond_players/{uid} {
+      allow read: if true;
+      allow create, update: if cpSignedIn() && request.auth.uid == uid
+        && request.resource.data.username is string
+        && get(/databases/$(database)/documents/crocpond_names/$(request.resource.data.username.lower())).data.uid == uid
+        && (resource == null || request.resource.data.username == resource.data.username)
+        && request.resource.data.cleared is int && request.resource.data.cleared >= 0 && request.resource.data.cleared <= 60
+        && request.resource.data.stars is int && request.resource.data.stars >= 0 && request.resource.data.stars <= 180
+        && request.resource.data.totalMs is int && request.resource.data.totalMs >= 0
+        && request.resource.data.rankKey is number;
+      allow delete: if false;
+    }
+
+    // 單關最快紀錄
+    match /crocpond_levels/{level}/scores/{uid} {
+      allow read: if true;
+      allow create, update: if cpSignedIn() && request.auth.uid == uid
+        && level.matches('[0-9]+') && int(level) >= 1 && int(level) <= 60
+        && request.resource.data.ms is int && request.resource.data.ms >= 1500 && request.resource.data.ms <= 86400000
+        && request.resource.data.stars is int && request.resource.data.stars >= 1 && request.resource.data.stars <= 3
+        && request.resource.data.username == get(/databases/$(database)/documents/crocpond_players/$(uid)).data.username;
+      allow delete: if false;
+    }
+    // ===== 鱷魚池塘 結束 =====
+  }
+}
