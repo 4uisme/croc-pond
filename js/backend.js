@@ -40,12 +40,15 @@ class OnlineBackend {
       const me = await this.rpc('whoami', { p_token: this.session.token });
       if (!me) { this.session = null; store.del(TOKEN_KEY); return null; }
       this.session.username = me.username;
-      return { username: me.username };
-    } catch { return this.session ? { username: this.session.username } : null; }
+      this.session.guest = !!me.guest;
+      store.set(TOKEN_KEY, this.session);
+      return { username: me.username, guest: !!me.guest };
+    } catch { return this.session ? { username: this.session.username, guest: !!this.session.guest } : null; }
   }
   async register(username, password) { return this.#start(await this.rpc('register', { p_username: username, p_password: password })); }
   async login(username, password) { return this.#start(await this.rpc('login', { p_username: username, p_password: password })); }
-  #start(r) { this.session = r; store.set(TOKEN_KEY, r); return { username: r.username }; }
+  async guest(username) { return this.#start(await this.rpc('guest_login', { p_username: username })); }
+  #start(r) { this.session = r; store.set(TOKEN_KEY, r); return { username: r.username, guest: !!r.guest }; }
   async logout() {
     const t = this.session?.token;
     this.session = null; store.del(TOKEN_KEY);
@@ -80,7 +83,7 @@ class LocalBackend {
     if (password.length < 4 || password.length > 72) throw new Error(ERR.BAD_PASSWORD);
     return name;
   }
-  async restore() { return this.session ? { username: this.session.username } : null; }
+  async restore() { return this.session ? { username: this.session.username, guest: !!this.session.guest } : null; }
   async register(username, password) {
     const name = this.check(username, password);
     const users = store.get(USERS_KEY, {});
@@ -90,12 +93,20 @@ class LocalBackend {
     store.set(USERS_KEY, users);
     return this.#start(name);
   }
+  async guest(username) {
+    const name = this.check(username, 'xxxx');
+    const users = store.get(USERS_KEY, {});
+    if (users[name.toLowerCase()]) throw new Error(ERR.USERNAME_TAKEN);
+    users[name.toLowerCase()] = { username: name, guest: true };
+    store.set(USERS_KEY, users);
+    return this.#start(name, true);
+  }
   async login(username, password) {
     const u = store.get(USERS_KEY, {})[username.trim().toLowerCase()];
-    if (!u || u.hash !== await sha(u.salt + password)) throw new Error(ERR.BAD_LOGIN);
+    if (!u || u.guest || u.hash !== await sha(u.salt + password)) throw new Error(ERR.BAD_LOGIN);
     return this.#start(u.username);
   }
-  #start(username) { this.session = { username }; store.set(TOKEN_KEY, this.session); return { username }; }
+  #start(username, guest = false) { this.session = { username, guest }; store.set(TOKEN_KEY, this.session); return { username, guest }; }
   async logout() { this.session = null; store.del(TOKEN_KEY); }
   all() { return store.get(SCORES_KEY, {}); }
   async progress() { return this.all()[this.session.username.toLowerCase()] || {}; }
@@ -108,19 +119,20 @@ class LocalBackend {
     return { ok: true };
   }
   names() { return Object.fromEntries(Object.entries(store.get(USERS_KEY, {})).map(([k, v]) => [k, v.username])); }
+  guests() { return new Set(Object.entries(store.get(USERS_KEY, {})).filter(([, v]) => v.guest).map(([k]) => k)); }
   async leaderboard() {
-    const names = this.names();
+    const names = this.names(), guests = this.guests();
     const rows = Object.entries(this.all()).map(([k, lv]) => {
       const v = Object.values(lv);
-      return { username: names[k] || k, cleared: v.length, stars: v.reduce((a, b) => a + b.stars, 0), total_ms: v.reduce((a, b) => a + b.best_ms, 0) };
+      return { username: names[k] || k, guest: guests.has(k), cleared: v.length, stars: v.reduce((a, b) => a + b.stars, 0), total_ms: v.reduce((a, b) => a + b.best_ms, 0) };
     }).filter((r) => r.cleared > 0)
       .sort((a, b) => b.cleared - a.cleared || b.stars - a.stars || a.total_ms - b.total_ms);
     return rows.map((r, i) => ({ rank: i + 1, ...r }));
   }
   async levelBoard(level) {
-    const names = this.names();
+    const names = this.names(), guests = this.guests();
     return Object.entries(this.all()).filter(([, lv]) => lv[level])
-      .map(([k, lv]) => ({ username: names[k] || k, ...lv[level] }))
+      .map(([k, lv]) => ({ username: names[k] || k, guest: guests.has(k), ...lv[level] }))
       .sort((a, b) => a.best_ms - b.best_ms).slice(0, 10).map((r, i) => ({ rank: i + 1, ...r }));
   }
 }

@@ -385,12 +385,12 @@ async function showBoard(tab = 'all') {
     if (tab === 'all') {
       const rows = await backend.leaderboard();
       body = rows.length ? `<table class="rank"><tr><th>名次</th><th>玩家</th><th class="num">過關</th><th class="num">★</th><th class="num">總時間</th></tr>${rows.map((r) =>
-        `<tr class="${r.username === me ? 'me' : ''}"><td class="medal">${medal(Number(r.rank))}</td><td>${esc(r.username)}</td><td class="num">${r.cleared}</td><td class="num">${r.stars}</td><td class="num">${fmt(Number(r.total_ms))}</td></tr>`).join('')}</table>
+        `<tr class="${r.username === me ? 'me' : ''}"><td class="medal">${medal(Number(r.rank))}</td><td>${esc(r.username)}${r.guest ? '<span class="guest-tag">訪客</span>' : ''}</td><td class="num">${r.cleared}</td><td class="num">${r.stars}</td><td class="num">${fmt(Number(r.total_ms))}</td></tr>`).join('')}</table>
         <p style="font-size:12px;color:var(--muted)">排名依序比較：過關數 → 星星數 → 各關最佳時間加總（越短越好）</p>` : '<p class="empty-note">還沒有人上榜，快來當第一名！</p>';
     } else {
       const rows = await backend.levelBoard(n);
       body = rows.length ? `<table class="rank"><tr><th>名次</th><th>玩家</th><th class="num">★</th><th class="num">最快</th></tr>${rows.map((r) =>
-        `<tr class="${r.username === me ? 'me' : ''}"><td class="medal">${medal(Number(r.rank))}</td><td>${esc(r.username)}</td><td class="num">${'★'.repeat(r.stars)}</td><td class="num">${fmt(r.best_ms)}</td></tr>`).join('')}</table>` : '<p class="empty-note">這關還沒有人過關</p>';
+        `<tr class="${r.username === me ? 'me' : ''}"><td class="medal">${medal(Number(r.rank))}</td><td>${esc(r.username)}${r.guest ? '<span class="guest-tag">訪客</span>' : ''}</td><td class="num">${'★'.repeat(r.stars)}</td><td class="num">${fmt(r.best_ms)}</td></tr>`).join('')}</table>` : '<p class="empty-note">這關還沒有人過關</p>';
     }
     if (backend.mode === 'local') body += '<p style="font-size:12px;color:#7a5b00">目前是本機模式，只會看到在這台裝置玩過的帳號。</p>';
     $('#modal-body').innerHTML = head + body;
@@ -415,15 +415,18 @@ function showRules() {
 }
 
 // ---------- 登入 ----------
-let authTab = 'login';
+let authTab = 'guest';
 function setAuthTab(tab) {
   authTab = tab;
   for (const t of document.querySelectorAll('.tab[data-tab]')) t.classList.toggle('active', t.dataset.tab === tab);
-  const reg = tab === 'register';
+  const reg = tab === 'register', guest = tab === 'guest';
   document.querySelector('.confirm').hidden = !reg;
+  document.querySelector('.pw').hidden = guest;
+  $('#guest-note').hidden = !guest;
+  document.querySelector('[name=password]').required = !guest;
   document.querySelector('[name=password2]').required = reg;
   document.querySelector('[name=password]').autocomplete = reg ? 'new-password' : 'current-password';
-  $('#auth-submit').textContent = reg ? '建立帳號並開始玩' : '登入開始玩';
+  $('#auth-submit').textContent = guest ? '以訪客身分開始玩' : reg ? '建立帳號並開始玩' : '登入開始玩';
   $('#auth-error').textContent = '';
 }
 async function onAuthSubmit(e) {
@@ -434,15 +437,16 @@ async function onAuthSubmit(e) {
   const btn = $('#auth-submit');
   btn.disabled = true;
   try {
-    app.user = authTab === 'register' ? await backend.register(u, p) : await backend.login(u, p);
+    app.user = authTab === 'guest' ? await backend.guest(u)
+      : authTab === 'register' ? await backend.register(u, p) : await backend.login(u, p);
     f.reset();
-    await enterGame(authTab === 'register');
+    await enterGame(authTab !== 'login');
   } catch (err) {
     $('#auth-error').textContent = err.message;
   } finally { btn.disabled = false; }
 }
 async function enterGame(firstTime = false) {
-  $('#user-chip').textContent = `🐾 ${app.user.username}`;
+  $('#user-chip').innerHTML = `🐾 ${esc(app.user.username)}${app.user.guest ? '<span class="guest-tag">訪客</span>' : ''}`;
   try { app.progress = await backend.progress(); } catch { app.progress = {}; }
   if (!location.hash.startsWith('#play/')) history.replaceState(null, '', '#levels');
   route();
@@ -480,7 +484,14 @@ document.addEventListener('click', async (e) => {
     case 'board': showBoard('all'); break;
     case 'levelboard': showBoard('level'); break;
     case 'close': closeModal(); break;
-    case 'logout': await backend.logout(); app.user = null; app.progress = {}; game = null; clearInterval(timerId); location.hash = ''; route(); break;
+    case 'logout':
+      if (app.user?.guest && !a.dataset.confirmed) {
+        openModal(`<h2>確定要登出嗎？</h2><p>「${esc(app.user.username)}」是訪客身分，沒有密碼。登出後就沒辦法再登入這個名字，成績會留在排行榜上，但不能再繼續累積。</p>
+          <div class="win-actions"><button type="button" class="big-btn" data-action="close">繼續玩</button><button type="button" class="sec-btn" data-action="logout" data-confirmed="1">確定登出</button></div>`);
+        break;
+      }
+      closeModal();
+      await backend.logout(); app.user = null; app.progress = {}; game = null; clearInterval(timerId); setAuthTab('guest'); location.hash = ''; route(); break;
     case 'levels': closeModal(); location.hash = '#levels'; break;
     case 'rotate': transformSelected('rotate'); break;
     case 'flip': transformSelected('flip'); break;
@@ -512,7 +523,7 @@ window.addEventListener('resize', () => { if (drag?.moved) buildFloat(); });
 // ---------- 啟動 ----------
 (async function init() {
   $('#mode-banner').hidden = backend.mode !== 'local';
-  setAuthTab('login');
+  setAuthTab('guest');
   app.user = await backend.restore();
   if (app.user) await enterGame(); else route();
 })();
