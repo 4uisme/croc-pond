@@ -18,6 +18,14 @@ service cloud.firestore {
         && request.resource.data.uid == userId;
       allow delete: if request.auth != null && request.auth.uid == userId;
     }
+
+    // 新版（players 集合）：大家都能看排行榜，只能寫自己的紀錄
+    match /players/{userId} {
+      allow read: if true;
+      allow create, update: if request.auth != null && request.auth.uid == userId
+        && request.resource.data.uid == userId;
+      allow delete: if request.auth != null && request.auth.uid == userId;
+    }
     // ===== Gemini 遊戲 結束 =====
 
     // ===== 鱷魚池塘 croc-pond（只管 crocpond_ 開頭的集合）=====
