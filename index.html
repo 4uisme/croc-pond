@@ -36,12 +36,14 @@
         <p>把拼塊擺上六角形草原，讓每隻大象和長頸鹿都喝得到水，而且離鱷魚遠遠的。</p>
       </div>
       <form class="auth-card" id="auth-form" autocomplete="on">
-        <div class="tabs" role="tablist">
-          <button type="button" role="tab" class="tab active" data-tab="login">登入</button>
+        <div class="tabs tabs-3" role="tablist">
+          <button type="button" role="tab" class="tab active" data-tab="guest">訪客</button>
+          <button type="button" role="tab" class="tab" data-tab="login">登入</button>
           <button type="button" role="tab" class="tab" data-tab="register">建立帳號</button>
         </div>
+        <p class="guest-note" id="guest-note">取個暱稱就能開始玩，成績一樣會上排行榜。<br>訪客沒有密碼，登出或換裝置後就回不來了，想長期保存請建立帳號。</p>
         <label>暱稱<input name="username" required minlength="2" maxlength="16" autocomplete="username" placeholder="例如：小象隊長"></label>
-        <label>密碼<input name="password" type="password" required minlength="4" maxlength="72" autocomplete="current-password"></label>
+        <label class="pw">密碼<input name="password" type="password" minlength="4" maxlength="72" autocomplete="current-password"></label>
         <label class="confirm" hidden>再輸入一次密碼<input name="password2" type="password" minlength="4" maxlength="72" autocomplete="new-password"></label>
         <p class="form-error" id="auth-error" role="alert"></p>
         <button type="submit" class="big-btn" id="auth-submit">登入開始玩</button>

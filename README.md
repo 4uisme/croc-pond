@@ -16,7 +16,7 @@
 
 ## 帳號與排行榜
 
-- 玩之前要先用暱稱和密碼建立帳號。
+- 玩之前要先選一種身分：**訪客**（只要取暱稱）或用暱稱＋密碼**建立帳號**。訪客沒有密碼，登出或換裝置後就回不來；排行榜上會標示「訪客」。
 - 排行榜依序比較：過關數 → 星星數 → 各關最佳時間加總。也可以看單關最快紀錄。
 
 ### 啟用線上排行榜（約 5 分鐘）
@@ -24,11 +24,11 @@
 沒有設定時，遊戲會用「本機模式」：帳號和成績只存在各自的瀏覽器裡。要讓所有人共用同一個排行榜：
 
 1. 到 [supabase.com](https://supabase.com) 免費註冊並建立一個新專案（Region 選 Singapore 或 Tokyo 會比較快）。
-2. 打開專案的 **SQL Editor**，把 [`supabase/schema.sql`](supabase/schema.sql) 整份貼上後按 **Run**。
+2. 打開專案的 **SQL Editor**，把 [`supabase/schema.sql`](supabase/schema.sql) 整份貼上後按 **Run**（之後更新版本時再跑一次即可，舊資料會保留）。
 3. 到 **Project Settings → API**（或 Data API），複製 **Project URL** 和 **anon public** key。
 4. 編輯 [`js/config.js`](js/config.js)，把兩個值填進去，commit 推上 GitHub，等 1 分鐘 Pages 更新就完成了。
 
-anon key 本來就是設計給前端公開用的。資料表都已經用 RLS 鎖起來，前端只能透過 `register`、`login`、`submit_score`、`leaderboard` 這些函式存取，密碼用 bcrypt 加密儲存。
+anon key 本來就是設計給前端公開用的。資料表都已經用 RLS 鎖起來，前端只能透過 `guest_login`、`register`、`login`、`submit_score`、`leaderboard` 這些函式存取，密碼用 bcrypt 加密儲存。
 
 ## 專案結構
 
